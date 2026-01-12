@@ -109,6 +109,7 @@
     #accessoriesModal.modal{z-index:1100}
     #capybarasModal.modal{z-index:1200}
     #promocodeModal.modal{z-index:1300}
+    #leaderboardModal.modal{z-index:1400}
 
     #achievementToast {
       display: none; position: fixed; top: 0; left: 50%; transform: translateX(-50%);
@@ -260,10 +261,121 @@
       background: var(--accent2);
       color: #0b121f;
     }
+
+    /* Таблица лидеров */
+    .leaderboard-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 15px 0;
+    }
+    
+    .leaderboard-table th,
+    .leaderboard-table td {
+      padding: 12px 8px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    
+    .leaderboard-table th {
+      background: rgba(42, 50, 71, 0.5);
+      font-weight: 800;
+      color: var(--accent2);
+    }
+    
+    .leaderboard-table tr:hover {
+      background: rgba(42, 50, 71, 0.2);
+    }
+    
+    .leaderboard-rank {
+      width: 50px;
+      text-align: center;
+      font-weight: 800;
+      font-size: 18px;
+    }
+    
+    .leaderboard-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      object-fit: cover;
+      vertical-align: middle;
+      margin-right: 10px;
+      border: 2px solid var(--accent);
+    }
+    
+    .leaderboard-username {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    
+    .leaderboard-coins {
+      text-align: right;
+      font-weight: 800;
+      color: var(--accent);
+    }
+    
+    .leaderboard-you {
+      background: rgba(123, 211, 137, 0.1);
+      border-left: 4px solid var(--accent);
+    }
+    
+    .medal-gold {
+      color: gold;
+    }
+    
+    .medal-silver {
+      color: silver;
+    }
+    
+    .medal-bronze {
+      color: #cd7f32;
+    }
+    
+    .leaderboard-refresh-btn {
+      margin-top: 15px;
+      width: 100%;
+      padding: 12px;
+      background: linear-gradient(90deg, var(--accent2), var(--accent));
+      border: none;
+      border-radius: 12px;
+      color: #0b121f;
+      font-weight: 800;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    
+    .leaderboard-refresh-btn:hover {
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+    }
+
+    /* Кнопка лидерборда */
+    #leaderboardBtn {
+      position: absolute;
+      top: 15px;
+      left: 15px;
+      background: linear-gradient(135deg, #7c5cff, #00d4ff);
+      border: none;
+      border-radius: 12px;
+      width: 40px;
+      height: 40px;
+      font-size: 20px;
+      cursor: pointer;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    }
+
+    #leaderboardBtn:hover {
+      transform: scale(1.05);
+    }
   </style>
 </head>
 <body>
 <div class="snowflakes" id="snowflakes"></div>
+<button id="leaderboardBtn">🏆</button>
 <div class="wrap">
   <header>
     <div class="row">
@@ -298,7 +410,10 @@
         <span class="accessory-toggle" data-type="suit">Костюм 👔</span>
         <span class="accessory-toggle" data-type="special">Золотой скин ✨</span>
       </div>
-      <div class="row" style="margin-top:12px"><button id="saveBtn" class="btn secondary">Сохранить</button></div>
+      <div class="row" style="margin-top:12px">
+        <button id="saveBtn" class="btn secondary">Сохранить</button>
+        <button id="syncLeaderboardBtn" class="btn secondary" style="display:none;">📤 Обновить рейтинг</button>
+      </div>
       <p class="muted" id="hint" style="margin-top:8px">🦫 Жми на капибару — получай очки. Покупай апгрейды — капибара фармит сама.</p>
     </div>
 
@@ -454,10 +569,172 @@
     </div>
   </div>
 
+  <!-- Модалка лидерборда -->
+  <div id="leaderboardModal" class="modal">
+    <h2>🏆 Таблица лидеров</h2>
+    <div id="leaderboardLoading" style="text-align:center; padding:20px;">
+      Загрузка данных...
+    </div>
+    <div id="leaderboardContent" style="display:none;">
+      <table class="leaderboard-table">
+        <thead>
+          <tr>
+            <th class="leaderboard-rank">#</th>
+            <th>Игрок</th>
+            <th class="leaderboard-coins">Монеты</th>
+          </tr>
+        </thead>
+        <tbody id="leaderboardList">
+        </tbody>
+      </table>
+      <button id="refreshLeaderboardBtn" class="leaderboard-refresh-btn">🔄 Обновить таблицу</button>
+    </div>
+    <div id="leaderboardError" style="text-align:center; padding:20px; color:var(--danger); display:none;">
+      Ошибка загрузки таблицы лидеров. Проверьте подключение к интернету.
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn secondary" onclick="closeLeaderboard()">Закрыть</button>
+    </div>
+  </div>
+
   <!-- Всплывающее уведомление -->
   <div id="achievementToast"></div>
 
   <script>
+    // Конфигурация Supabase
+    const SUPABASE_URL = 'https://eluotpexvyczqiwctsvc.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_duxB0SIVsm10jO4Q7iX7FA__CcJ_Gsi';
+    
+    // Инициализация Supabase клиента
+    let supabaseClient = null;
+    let telegramUser = null;
+    let currentUserTgId = null;
+
+    // Инициализация Supabase
+    function initSupabase() {
+      // Используем CDN Supabase
+      if (typeof supabase === 'undefined') {
+        console.error('Supabase не загружен. Добавьте тег скрипта в HTML.');
+        return null;
+      }
+      
+      supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      return supabaseClient;
+    }
+
+    // Инициализация Telegram WebApp
+    function initTelegramWebApp() {
+      if (window.Telegram && window.Telegram.WebApp) {
+        try {
+          const webApp = Telegram.WebApp;
+          webApp.ready();
+          webApp.expand();
+          
+          // Получаем данные пользователя
+          telegramUser = webApp.initDataUnsafe?.user;
+          
+          if (telegramUser && telegramUser.id) {
+            currentUserTgId = telegramUser.id.toString();
+            
+            // Показываем кнопку синхронизации с лидербордом
+            document.getElementById('syncLeaderboardBtn').style.display = 'inline-block';
+            
+            // Регистрируем пользователя в лидерборде
+            registerUser().catch(console.error);
+            
+            // Обновляем монеты при загрузке
+            setTimeout(() => {
+              updateCoins().catch(console.error);
+            }, 1000);
+          }
+          
+          return true;
+        } catch (error) {
+          console.error('Ошибка инициализации Telegram WebApp:', error);
+          return false;
+        }
+      }
+      return false;
+    }
+
+    // Регистрация пользователя в лидерборде
+    async function registerUser() {
+      if (!telegramUser || !supabaseClient) return;
+      
+      try {
+        const tgId = telegramUser.id.toString();
+        const username = telegramUser.username || telegramUser.first_name || 'Аноним';
+        const avatarUrl = telegramUser.photo_url || 'https://api.dicebear.com/7.x/bottts/svg?seed=' + tgId;
+        
+        const { data, error } = await supabaseClient
+          .from('leaderboard')
+          .upsert({
+            tg_id: tgId,
+            username: username,
+            avatar_url: avatarUrl,
+            coins: state.balance,
+            updated_at: new Date().toISOString()
+          }, {
+            onConflict: 'tg_id'
+          });
+        
+        if (error) {
+          console.error('Ошибка регистрации пользователя:', error);
+        } else {
+          console.log('Пользователь зарегистрирован в лидерборде:', username);
+        }
+      } catch (error) {
+        console.error('Ошибка в registerUser:', error);
+      }
+    }
+
+    // Обновление монет пользователя
+    async function updateCoins() {
+      if (!currentUserTgId || !supabaseClient) return;
+      
+      try {
+        const { data, error } = await supabaseClient
+          .from('leaderboard')
+          .update({
+            coins: state.balance,
+            updated_at: new Date().toISOString()
+          })
+          .eq('tg_id', currentUserTgId);
+        
+        if (error) {
+          console.error('Ошибка обновления монет:', error);
+        }
+      } catch (error) {
+        console.error('Ошибка в updateCoins:', error);
+      }
+    }
+
+    // Получение таблицы лидеров
+    async function getLeaderboard() {
+      if (!supabaseClient) {
+        console.error('Supabase клиент не инициализирован');
+        return [];
+      }
+      
+      try {
+        const { data, error } = await supabaseClient
+          .from('leaderboard')
+          .select('*')
+          .order('coins', { ascending: false })
+          .limit(10);
+        
+        if (error) {
+          console.error('Ошибка получения лидерборда:', error);
+          return [];
+        }
+        
+        return data || [];
+      } catch (error) {
+        console.error('Ошибка в getLeaderboard:', error);
+        return [];
+      }
+    }
+
     // Создаем анимированные снежинки
     function createSnowflakes() {
       const container = document.getElementById('snowflakes');
@@ -577,14 +854,17 @@
 
       tapArea: document.getElementById('tapArea'),
       saveBtn: document.getElementById('saveBtn'),
+      syncLeaderboardBtn: document.getElementById('syncLeaderboardBtn'),
       achievementsModal: document.getElementById('achievementsModal'),
       accessoriesModal: document.getElementById('accessoriesModal'),
       capybarasModal: document.getElementById('capybarasModal'),
       promocodeModal: document.getElementById('promocodeModal'),
+      leaderboardModal: document.getElementById('leaderboardModal'),
       achievementsBtn: document.getElementById('achievementsBtn'),
       accessoriesBtn: document.getElementById('accessoriesBtn'),
       capybarasBtn: document.getElementById('capybarasBtn'),
       promocodeBtn: document.getElementById('promocodeBtn'),
+      leaderboardBtn: document.getElementById('leaderboardBtn'),
       remainingClicks: document.getElementById('remainingClicks'),
       capy: document.getElementById('capy'),
       accessoriesContainer: document.getElementById('accessoriesContainer'),
@@ -593,6 +873,11 @@
       promocodeInput: document.getElementById('promocodeInput'),
       activatePromocodeBtn: document.getElementById('activatePromocodeBtn'),
       promocodeResult: document.getElementById('promocodeResult'),
+      leaderboardList: document.getElementById('leaderboardList'),
+      leaderboardLoading: document.getElementById('leaderboardLoading'),
+      leaderboardContent: document.getElementById('leaderboardContent'),
+      leaderboardError: document.getElementById('leaderboardError'),
+      refreshLeaderboardBtn: document.getElementById('refreshLeaderboardBtn'),
 
       toast: document.getElementById('achievementToast'),
     };
@@ -718,6 +1003,9 @@
       updateAccessoryToggles();
 
       checkAchievements();
+      
+      // Обновляем монеты в лидерборде
+      updateCoins().catch(console.error);
     }
 
     function updateAccessoriesDisplay() {
@@ -1027,6 +1315,65 @@
       }
     }
 
+    // Функции для лидерборда
+    async function openLeaderboard() {
+      el.leaderboardModal.style.display = 'block';
+      el.leaderboardLoading.style.display = 'block';
+      el.leaderboardContent.style.display = 'none';
+      el.leaderboardError.style.display = 'none';
+      
+      try {
+        const leaderboardData = await getLeaderboard();
+        
+        if (leaderboardData.length === 0) {
+          el.leaderboardList.innerHTML = `
+            <tr>
+              <td colspan="3" style="text-align:center; padding:30px;">
+                Таблица лидеров пуста. Будьте первым!
+              </td>
+            </tr>
+          `;
+        } else {
+          let html = '';
+          
+          leaderboardData.forEach((player, index) => {
+            const rank = index + 1;
+            const isCurrentUser = currentUserTgId && player.tg_id === currentUserTgId;
+            const medalClass = rank === 1 ? 'medal-gold' : rank === 2 ? 'medal-silver' : rank === 3 ? 'medal-bronze' : '';
+            const rankDisplay = medalClass ? `${rank} <span class="${medalClass}">${rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉'}</span>` : rank;
+            
+            html += `
+              <tr ${isCurrentUser ? 'class="leaderboard-you"' : ''}>
+                <td class="leaderboard-rank">${rankDisplay}</td>
+                <td>
+                  <div class="leaderboard-username">
+                    <img src="${player.avatar_url}" alt="${player.username}" class="leaderboard-avatar" 
+                         onerror="this.src='https://api.dicebear.com/7.x/bottts/svg?seed=${player.tg_id}'">
+                    ${player.username} ${isCurrentUser ? '<span style="color:var(--accent);">(Вы)</span>' : ''}
+                  </div>
+                </td>
+                <td class="leaderboard-coins">${player.coins.toLocaleString('ru-RU')}</td>
+              </tr>
+            `;
+          });
+          
+          el.leaderboardList.innerHTML = html;
+        }
+        
+        el.leaderboardLoading.style.display = 'none';
+        el.leaderboardContent.style.display = 'block';
+        
+      } catch (error) {
+        console.error('Ошибка загрузки лидерборда:', error);
+        el.leaderboardLoading.style.display = 'none';
+        el.leaderboardError.style.display = 'block';
+      }
+    }
+    
+    function closeLeaderboard() {
+      el.leaderboardModal.style.display = 'none';
+    }
+
     // Интеракции
     el.tapArea.addEventListener('click', (e)=>{
       const rect = el.tapArea.getBoundingClientRect();
@@ -1098,6 +1445,18 @@
     el.accessoriesBtn.addEventListener('click', openAccessories);
     el.capybarasBtn.addEventListener('click', openCapybaras);
     el.promocodeBtn.addEventListener('click', openPromocode);
+    el.leaderboardBtn.addEventListener('click', openLeaderboard);
+    el.refreshLeaderboardBtn.addEventListener('click', openLeaderboard);
+    el.syncLeaderboardBtn.addEventListener('click', async () => {
+      if (currentUserTgId) {
+        showToast('Обновление рейтинга...');
+        await updateCoins();
+        await openLeaderboard();
+        showToast('Рейтинг обновлён!');
+      } else {
+        showToast('Войдите через Telegram для обновления рейтинга');
+      }
+    });
 
     function selectCapybara(capyId) {
       if(state.capybarasOwned[capyId]) {
@@ -1192,6 +1551,26 @@
     startAutosave();
     startRegen();
     startGlassesTimer();
+    
+    // Загружаем Supabase скрипт и инициализируем
+    (function() {
+      // Загружаем Supabase клиент
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+      script.onload = function() {
+        initSupabase();
+        initTelegramWebApp();
+      };
+      script.onerror = function() {
+        console.error('Не удалось загрузить Supabase клиент');
+      };
+      document.head.appendChild(script);
+      
+      // Проверяем, запущено ли в Telegram WebApp
+      if (!window.Telegram) {
+        console.log('Запущено вне Telegram WebApp. Лидерборд будет доступен только в Telegram.');
+      }
+    })();
   </script>
 </body>
 </html>
